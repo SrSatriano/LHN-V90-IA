@@ -909,8 +909,15 @@ class CoreMixin:
         try:
             self.cfg["tickers_salvos"] = self.tickers
             safe = self._json_sanitize_cfg(self.cfg)
-            with open(self.arquivo_config_master, "w", encoding="utf-8") as f:
+            target = self.arquivo_config_master
+            d = os.path.dirname(target) or "."
+            os.makedirs(d, exist_ok=True)
+            tmp = f"{target}.tmp"
+            with open(tmp, "w", encoding="utf-8") as f:
                 json.dump(safe, f, indent=4, ensure_ascii=False)
+                f.flush()
+                os.fsync(f.fileno())
+            os.replace(tmp, target)
             self.log_msg("💾 Sandbox Quantitativo salvo com sucesso.")
         except Exception as e:
             self.erro_msg(f"Falha ao salvar configurações gerais: {e}")
@@ -1046,8 +1053,15 @@ class CoreMixin:
             json_dump = json.dumps(dados).encode("utf-8")
             token_enc = fernet.encrypt(json_dump)
 
-            with open(self.arquivo_api_keys, "wb") as f:
+            target = self.arquivo_api_keys
+            d = os.path.dirname(target) or "."
+            os.makedirs(d, exist_ok=True)
+            tmp = f"{target}.tmp"
+            with open(tmp, "wb") as f:
                 f.write(token_enc)
+                f.flush()
+                os.fsync(f.fileno())
+            os.replace(tmp, target)
             self.invalidar_client_cache()
             try:
                 from lhn_secrets_persist import persist_bybit_credentials_dotenv
@@ -1093,8 +1107,15 @@ class CoreMixin:
         saldo_str = str(float(getattr(self, "saldo_simulacao", 0.0) or 0.0))
 
         def _write():
-            with open(self.arquivo_saldo_simulacao, "w", encoding="utf-8") as f:
+            target = self.arquivo_saldo_simulacao
+            d = os.path.dirname(target) or "."
+            os.makedirs(d, exist_ok=True)
+            tmp = f"{target}.tmp"
+            with open(tmp, "w", encoding="utf-8") as f:
                 f.write(saldo_str)
+                f.flush()
+                os.fsync(f.fileno())
+            os.replace(tmp, target)
 
         self.enqueue_disk_io(_write)
 
