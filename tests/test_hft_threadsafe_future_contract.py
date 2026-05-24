@@ -4,12 +4,20 @@ errors only surface after result().
 
 The real-account HFT path must await that Future; otherwise the caller can
 return success while the exchange call failed (ghost positions).
+
+The coroutine scheduled on the HFT loop must also re-raise after logging;
+otherwise result() completes normally even when place_order failed.
 """
 
 import asyncio
+import sys
 import threading
+from pathlib import Path
+from unittest.mock import MagicMock
 
 import pytest
+
+_REPO = Path(__file__).resolve().parents[1]
 
 
 def test_threadsafe_future_propagates_coroutine_exception():
@@ -34,3 +42,36 @@ def test_threadsafe_future_propagates_coroutine_exception():
 
     loop.call_soon_threadsafe(loop.stop)
     th.join(timeout=5.0)
+
+
+def test_enviar_ordem_ws_propagates_place_order_failure():
+    """_enviar_ordem_ws must not swallow executor errors (or fut.result is useless)."""
+    backend = str(_REPO / "backend")
+    if backend not in sys.path:
+        sys.path.insert(0, backend)
+
+    from engine_mixin import EngineMixin  # noqa: E402
+
+    class _Bot(EngineMixin):
+        def get_bybit_client(self):
+            c = MagicMock()
+            c.place_order.side_effect = RuntimeError("simulated exchange rejection")
+            return c
+
+        def erro_msg(self, msg):
+            pass
+
+    async def _run():
+        bot = _Bot()
+        await bot._enviar_ordem_ws(
+            "order.place",
+            {
+                "symbol": "BTCUSDT",
+                "side": "BUY",
+                "type": "MARKET",
+                "quantity": 0.001,
+            },
+        )
+
+    with pytest.raises(RuntimeError, match="simulated exchange rejection"):
+        asyncio.run(_run())
