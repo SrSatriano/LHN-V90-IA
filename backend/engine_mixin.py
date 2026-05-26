@@ -4628,16 +4628,10 @@ class EngineMixin:
             client.place_order(**po)
             self.log_msg(f"✅ ORDEM HFT (REST Bybit) {sym} {side}")
 
-        try:
-            await loop.run_in_executor(None, _place)
-        except FailedRequestError as e:
-            if self._abortar_se_erro_autenticacao_api(e):
-                return
-            self.erro_msg(f"ERRO Bybit: {format_bybit_exception(e)}")
-        except Exception as e:
-            if self._abortar_se_erro_autenticacao_api(e):
-                return
-            self.erro_msg(f"FALHA HFT REST: {e}")
+        # Exchange errors must propagate: executar_ordem_real awaits this coroutine via
+        # run_coroutine_threadsafe(...).result(); catching and returning here would report
+        # success while the order never landed (same ghost-position class as fire-and-forget).
+        await loop.run_in_executor(None, _place)
 
     def executar_ordem_real(self, ativo, lado, margem, alavancagem, preco_atual):
         """
