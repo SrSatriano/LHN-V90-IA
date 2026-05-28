@@ -2885,8 +2885,12 @@ class EngineMixin:
             origem_label=origem_label,
         )
 
-    async def encerrar_operacao_manual(self, symbol: str):
-        """Encerramento manual: PnL + histórico + métricas de sessão (paridade com fecho automático)."""
+    async def encerrar_operacao_manual(self, symbol: str) -> bool:
+        """Encerramento manual: PnL + histórico + métricas de sessão (paridade com fecho automático).
+
+        Returns True when the position was closed (or removed in simulation).
+        Returns False when a real-account exchange close fails (position retained).
+        """
         try:
             if symbol is None or not isinstance(symbol, str):
                 if hasattr(self, "log_msg"):
@@ -2941,14 +2945,23 @@ class EngineMixin:
             op_tipo = op.get("tipo", "LONG")
 
             if is_real and qty_real > 0 and hasattr(self, "fechar_ordem_real"):
-                self.fechar_ordem_real(ativo, op_tipo, qty_real)
+                if not self.fechar_ordem_real(ativo, op_tipo, qty_real):
+                    print(
+                        f"⚠️ [MANUAL CLOSE] {ativo} — fechamento na corretora falhou; "
+                        "posição mantida em operacoes_abertas."
+                    )
+                    if hasattr(self, "erro_msg"):
+                        self.erro_msg(
+                            f"Falha ao fechar {ativo} na corretora. Posição mantida para retry."
+                        )
+                    return False
 
             with self._ops_lock:
                 if self.operacoes_abertas.pop(ativo, None) is None:
                     print(
                         f"⚠️ [MANUAL CLOSE] {ativo} já não estava em operacoes_abertas."
                     )
-                    return
+                    return True
 
             if hasattr(self, "_ajustar_saldo_pos_fechamento"):
                 self._ajustar_saldo_pos_fechamento(lucro, bool(is_real))
@@ -2965,10 +2978,12 @@ class EngineMixin:
             self._registrar_fechamento_manual_sessao(
                 ativo, op, lucro, resultado, preco_saida=preco_saida
             )
+            return True
         except Exception as e:
             print(f"❌ [MANUAL CLOSE ERROR] {e}")
             if hasattr(self, "erro_msg"):
                 self.erro_msg(f"Falha ao encerrar operação manual em {symbol}.")
+            return False
 
     def _get_symbol_tick_size(self, ativo):
         try:
@@ -3274,7 +3289,13 @@ class EngineMixin:
         op_tipo = op.get("tipo", "LONG")
 
         if is_real and qty_real > 0 and hasattr(self, "fechar_ordem_real"):
-            self.fechar_ordem_real(ativo, op_tipo, qty_real)
+            if not self.fechar_ordem_real(ativo, op_tipo, qty_real):
+                if hasattr(self, "erro_msg"):
+                    self.erro_msg(
+                        f"Falha ao fechar {ativo} na corretora ({origem_label}). "
+                        "Posição mantida para retry."
+                    )
+                return False
 
         with self._ops_lock:
             if self.operacoes_abertas.pop(ativo, None) is None:

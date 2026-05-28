@@ -390,7 +390,14 @@ async def handle_command(req: CommandRequest):
                 detail="Symbol inválido ou ausente para encerramento manual.",
             )
         if lhn_bot and hasattr(lhn_bot, "encerrar_operacao_manual"):
-            await lhn_bot.encerrar_operacao_manual(symbol)
+            closed = await lhn_bot.encerrar_operacao_manual(symbol)
+            if closed is False:
+                raise HTTPException(
+                    status_code=502,
+                    detail=(
+                        "Exchange close failed; position retained in operacoes_abertas."
+                    ),
+                )
         return {"status": "success", "command": req.command}
 
     cmd_norm = (req.command or "").strip().upper()
@@ -1294,22 +1301,25 @@ def _panic_flatten_open_positions(lhn_bot, operacoes_snapshot: dict) -> list:
                 errs.append(f"{sym} cancel_all_orders: {e}")
             qty = _safe_float(op.get("qty_real"), 0.0)
             tipo = op.get("tipo") or op.get("direcao") or "LONG"
+            close_ok = True
             if qty > 0 and hasattr(lhn_bot, "fechar_ordem_real"):
                 try:
-                    ok = lhn_bot.fechar_ordem_real(sym, tipo, qty)
-                    if not ok:
+                    close_ok = bool(lhn_bot.fechar_ordem_real(sym, tipo, qty))
+                    if not close_ok:
                         errs.append(f"{sym}: fechar_ordem_real=False")
                 except Exception as e:
+                    close_ok = False
                     errs.append(f"{sym} fechar_ordem_real: {e}")
-            if lock_ops:
-                with lock_ops:
+            if close_ok:
+                if lock_ops:
+                    with lock_ops:
+                        oa = getattr(lhn_bot, "operacoes_abertas", {})
+                        if sym in oa:
+                            del oa[sym]
+                else:
                     oa = getattr(lhn_bot, "operacoes_abertas", {})
                     if sym in oa:
                         del oa[sym]
-            else:
-                oa = getattr(lhn_bot, "operacoes_abertas", {})
-                if sym in oa:
-                    del oa[sym]
     else:
         if lock_ops:
             with lock_ops:
@@ -2162,7 +2172,14 @@ async def close_position(payload: dict):
         raise HTTPException(status_code=500, detail="Bot não inicializado.")
     try:
         if hasattr(lhn_bot, "encerrar_operacao_manual"):
-            await lhn_bot.encerrar_operacao_manual(symbol.upper())
+            closed = await lhn_bot.encerrar_operacao_manual(symbol.upper())
+            if closed is False:
+                raise HTTPException(
+                    status_code=502,
+                    detail=(
+                        "Exchange close failed; position retained in operacoes_abertas."
+                    ),
+                )
         else:
             raise HTTPException(
                 status_code=500, detail="Função de encerramento manual indisponível."
