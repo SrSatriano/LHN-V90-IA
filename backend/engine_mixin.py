@@ -2941,7 +2941,13 @@ class EngineMixin:
             op_tipo = op.get("tipo", "LONG")
 
             if is_real and qty_real > 0 and hasattr(self, "fechar_ordem_real"):
-                self.fechar_ordem_real(ativo, op_tipo, qty_real)
+                if not self.fechar_ordem_real(ativo, op_tipo, qty_real):
+                    if hasattr(self, "erro_msg"):
+                        self.erro_msg(
+                            f"⚠️ [MANUAL CLOSE] Falha ao fechar {ativo} na corretora — "
+                            "posição mantida em operacoes_abertas."
+                        )
+                    return
 
             with self._ops_lock:
                 if self.operacoes_abertas.pop(ativo, None) is None:
