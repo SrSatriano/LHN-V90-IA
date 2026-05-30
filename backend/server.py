@@ -1294,13 +1294,17 @@ def _panic_flatten_open_positions(lhn_bot, operacoes_snapshot: dict) -> list:
                 errs.append(f"{sym} cancel_all_orders: {e}")
             qty = _safe_float(op.get("qty_real"), 0.0)
             tipo = op.get("tipo") or op.get("direcao") or "LONG"
+            close_ok = True
             if qty > 0 and hasattr(lhn_bot, "fechar_ordem_real"):
                 try:
-                    ok = lhn_bot.fechar_ordem_real(sym, tipo, qty)
-                    if not ok:
+                    close_ok = bool(lhn_bot.fechar_ordem_real(sym, tipo, qty))
+                    if not close_ok:
                         errs.append(f"{sym}: fechar_ordem_real=False")
                 except Exception as e:
+                    close_ok = False
                     errs.append(f"{sym} fechar_ordem_real: {e}")
+            if not close_ok:
+                continue
             if lock_ops:
                 with lock_ops:
                     oa = getattr(lhn_bot, "operacoes_abertas", {})
