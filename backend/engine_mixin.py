@@ -1315,74 +1315,120 @@ class EngineMixin:
                                                 and not self.operacoes_abertas[
                                                     ativo
                                                 ].get("scale_out_guardian_feito")
+                                                and not self.operacoes_abertas[
+                                                    ativo
+                                                ].get("scale_out_guardian_in_flight")
                                             ):
                                                 self.log_msg(
                                                     f"🛡️ [GUARDIÃO EXECUTOR] Tensor disparou {acao_sugerida} em {ativo} (PnL: {pnl_percent:.2f}%). Motivo: {motivo}"
                                                 )
-                                                self.operacoes_abertas[ativo][
-                                                    "scale_out_guardian_feito"
-                                                ] = True
                                                 direcao_op = self.operacoes_abertas[
                                                     ativo
                                                 ].get("tipo", "LONG")
-
-                                                def _run_scale_g():
-                                                    try:
-                                                        if not getattr(
-                                                            self,
-                                                            "is_real_account_mode",
-                                                            lambda: False,
-                                                        )():
-                                                            return
-                                                        client = getattr(
-                                                            self,
-                                                            "get_bybit_client",
-                                                            lambda: None,
-                                                        )()
-                                                        if not client:
-                                                            return
-                                                        qty_atual = float(
-                                                            self.operacoes_abertas[
-                                                                ativo
-                                                            ]["qtd"]
-                                                        )
-                                                        qty_fechar = str(
-                                                            round(qty_atual * 0.5, 4)
-                                                        )
-                                                        side_close = (
-                                                            "Sell"
-                                                            if direcao_op == "LONG"
-                                                            else "Buy"
-                                                        )
-                                                        client.place_order(
-                                                            category="linear",
-                                                            symbol=ativo,
-                                                            side=side_close,
-                                                            orderType="Market",
-                                                            qty=qty_fechar,
-                                                            reduceOnly=True,
-                                                        )
-                                                        self.log_msg(
-                                                            f"💸 [GUARDIÃO EXECUTOR] Scale-Out disparado na Bybit! {qty_fechar} contratos."
-                                                        )
-                                                    except Exception as e:
-                                                        self.erro_msg(
-                                                            f"Erro Scale-Out Guardião na Bybit: {e}"
-                                                        )
-
-                                                if hasattr(self, "enqueue_disk_io"):
-                                                    self.enqueue_disk_io(_run_scale_g)
-
-                                                self.operacoes_abertas[ativo]["qtd"] = (
-                                                    str(
-                                                        float(
-                                                            self.operacoes_abertas[
-                                                                ativo
-                                                            ]["qtd"]
-                                                        )
-                                                        * 0.5
-                                                    )
+                                                qty_atual = float(
+                                                    self.operacoes_abertas[ativo][
+                                                        "qtd"
+                                                    ]
                                                 )
+                                                qty_fechar = str(
+                                                    round(qty_atual * 0.5, 4)
+                                                )
+                                                side_close = (
+                                                    "Sell"
+                                                    if direcao_op == "LONG"
+                                                    else "Buy"
+                                                )
+
+                                                def _apply_guardian_scale_out_local():
+                                                    with self._ops_lock:
+                                                        op_live = (
+                                                            self.operacoes_abertas.get(
+                                                                ativo
+                                                            )
+                                                        )
+                                                        if not isinstance(
+                                                            op_live, dict
+                                                        ):
+                                                            return
+                                                        op_live[
+                                                            "scale_out_guardian_feito"
+                                                        ] = True
+                                                        op_live.pop(
+                                                            "scale_out_guardian_in_flight",
+                                                            None,
+                                                        )
+                                                        new_qtd = qty_atual * 0.5
+                                                        op_live["qtd"] = str(new_qtd)
+                                                        if op_live.get("qty_real"):
+                                                            op_live["qty_real"] = (
+                                                                new_qtd
+                                                            )
+
+                                                if not getattr(
+                                                    self,
+                                                    "is_real_account_mode",
+                                                    lambda: False,
+                                                )():
+                                                    _apply_guardian_scale_out_local()
+                                                else:
+                                                    self.operacoes_abertas[ativo][
+                                                        "scale_out_guardian_in_flight"
+                                                    ] = True
+
+                                                    def _run_scale_g():
+                                                        try:
+                                                            client = getattr(
+                                                                self,
+                                                                "get_bybit_client",
+                                                                lambda: None,
+                                                            )()
+                                                            if not client:
+                                                                with self._ops_lock:
+                                                                    op_live = self.operacoes_abertas.get(
+                                                                        ativo
+                                                                    )
+                                                                    if isinstance(
+                                                                        op_live, dict
+                                                                    ):
+                                                                        op_live.pop(
+                                                                            "scale_out_guardian_in_flight",
+                                                                            None,
+                                                                        )
+                                                                return
+                                                            client.place_order(
+                                                                category="linear",
+                                                                symbol=ativo,
+                                                                side=side_close,
+                                                                orderType="Market",
+                                                                qty=qty_fechar,
+                                                                reduceOnly=True,
+                                                            )
+                                                            _apply_guardian_scale_out_local()
+                                                            self.log_msg(
+                                                                f"💸 [GUARDIÃO EXECUTOR] Scale-Out disparado na Bybit! {qty_fechar} contratos."
+                                                            )
+                                                        except Exception as e:
+                                                            with self._ops_lock:
+                                                                op_live = self.operacoes_abertas.get(
+                                                                    ativo
+                                                                )
+                                                                if isinstance(
+                                                                    op_live, dict
+                                                                ):
+                                                                    op_live.pop(
+                                                                        "scale_out_guardian_in_flight",
+                                                                        None,
+                                                                    )
+                                                            self.erro_msg(
+                                                                f"Erro Scale-Out Guardião na Bybit: {e}"
+                                                            )
+
+                                                    if hasattr(
+                                                        self, "enqueue_disk_io"
+                                                    ):
+                                                        self.enqueue_disk_io(
+                                                            _run_scale_g
+                                                        )
                                 else:
                                     # [FIX] Throttle: só loga se passaram >30s desde o último log para este ativo
                                     import time as _time
@@ -2941,7 +2987,17 @@ class EngineMixin:
             op_tipo = op.get("tipo", "LONG")
 
             if is_real and qty_real > 0 and hasattr(self, "fechar_ordem_real"):
-                self.fechar_ordem_real(ativo, op_tipo, qty_real)
+                fechado = self.fechar_ordem_real(ativo, op_tipo, qty_real)
+                if not fechado:
+                    print(
+                        f"⚠️ [MANUAL CLOSE] Exchange close failed for {ativo}; "
+                        "position kept in operacoes_abertas."
+                    )
+                    if hasattr(self, "erro_msg"):
+                        self.erro_msg(
+                            f"Falha ao fechar {ativo} na exchange — posição mantida localmente."
+                        )
+                    return
 
             with self._ops_lock:
                 if self.operacoes_abertas.pop(ativo, None) is None:
@@ -3274,7 +3330,14 @@ class EngineMixin:
         op_tipo = op.get("tipo", "LONG")
 
         if is_real and qty_real > 0 and hasattr(self, "fechar_ordem_real"):
-            self.fechar_ordem_real(ativo, op_tipo, qty_real)
+            fechado = self.fechar_ordem_real(ativo, op_tipo, qty_real)
+            if not fechado:
+                if hasattr(self, "erro_msg"):
+                    self.erro_msg(
+                        f"Falha ao fechar {ativo} na exchange ({origem_label}) — "
+                        "posição mantida localmente."
+                    )
+                return False
 
         with self._ops_lock:
             if self.operacoes_abertas.pop(ativo, None) is None:
@@ -4140,45 +4203,58 @@ class EngineMixin:
                 distancia_risco = 1.0 * atr_ts
                 gatilho_2r = distancia_risco * 2.0
                 
-                if not op.get("scale_out_feito"):
+                if not op.get("scale_out_feito") and not op.get(
+                    "scale_out_2r_in_flight"
+                ):
                     if (op["tipo"] == "LONG" and (p_atual - preco_entrada) >= gatilho_2r) or \
                        (op["tipo"] == "SHORT" and (preco_entrada - p_atual) >= gatilho_2r):
                         self.log_msg(f"💸 [SCALE-OUT 2R] Realizando lucro parcial (30%) em {ativo} ({op['tipo']})!")
-                        op["scale_out_feito"] = True
-                        
-                        # Fecha 30% da posição
-                        def _run_scale_2r():
-                            try:
-                                if not getattr(self, "is_real_account_mode", lambda: False)():
-                                    return
-                                client = self.get_bybit_client()
-                                qty_fechar = str(round(float(op["qtd"]) * 0.30, 4))
-                                side_close = "Sell" if op["tipo"] == "LONG" else "Buy"
-                                client.place_order(
-                                    category="linear",
-                                    symbol=ativo,
-                                    side=side_close,
-                                    orderType="Market",
-                                    qty=qty_fechar,
-                                    reduceOnly=True,
+                        qty_before = float(op["qtd"])
+                        qty_fechar = str(round(qty_before * 0.30, 4))
+                        side_close = "Sell" if op["tipo"] == "LONG" else "Buy"
+
+                        def _apply_scale_out_2r_local():
+                            op["scale_out_feito"] = True
+                            op.pop("scale_out_2r_in_flight", None)
+                            op["qtd"] = str(qty_before * 0.70)
+                            if op.get("qty_real"):
+                                op["qty_real"] = float(op["qtd"])
+                            if op["tipo"] == "LONG":
+                                novo_sl = preco_entrada * (1.0 + fee_buf)
+                            else:
+                                novo_sl = preco_entrada * (1.0 - fee_buf)
+                            op["sl"] = self._round_price_to_tick(ativo, novo_sl)
+                            if not getattr(self, "modo_lateral_macro_liberado", False):
+                                self._atualizar_sl_fisico_bybit(
+                                    ativo, op["tipo"], op["sl"]
                                 )
-                            except Exception as e:
-                                self.erro_msg(f"Erro Scale-Out 2R: {e}")
-                                
-                        if hasattr(self, "enqueue_disk_io"):
-                            self.enqueue_disk_io(_run_scale_2r)
-                        
-                        op["qtd"] = str(float(op["qtd"]) * 0.70)
-                        
-                        # Move Hard Stop restante para Breakeven + taxas
-                        if op["tipo"] == "LONG":
-                            novo_sl = preco_entrada * (1.0 + fee_buf)
+                            op["sl_fisico"] = op["sl"]
+
+                        if not getattr(
+                            self, "is_real_account_mode", lambda: False
+                        )():
+                            _apply_scale_out_2r_local()
                         else:
-                            novo_sl = preco_entrada * (1.0 - fee_buf)
-                        op["sl"] = self._round_price_to_tick(ativo, novo_sl)
-                        if not getattr(self, "modo_lateral_macro_liberado", False):
-                            self._atualizar_sl_fisico_bybit(ativo, op["tipo"], op["sl"])
-                        op["sl_fisico"] = op["sl"]
+                            op["scale_out_2r_in_flight"] = True
+
+                            def _run_scale_2r():
+                                try:
+                                    client = self.get_bybit_client()
+                                    client.place_order(
+                                        category="linear",
+                                        symbol=ativo,
+                                        side=side_close,
+                                        orderType="Market",
+                                        qty=qty_fechar,
+                                        reduceOnly=True,
+                                    )
+                                    _apply_scale_out_2r_local()
+                                except Exception as e:
+                                    op.pop("scale_out_2r_in_flight", None)
+                                    self.erro_msg(f"Erro Scale-Out 2R: {e}")
+
+                            if hasattr(self, "enqueue_disk_io"):
+                                self.enqueue_disk_io(_run_scale_2r)
 
                 # Chandelier Exit: gatilho de fechamento deve seguir o preço a uma distância exata de 2.5 * ATR
                 offset_chandelier = 2.5 * atr_ts
