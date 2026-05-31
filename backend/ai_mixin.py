@@ -3806,11 +3806,9 @@ class AIMixin:
                             self.log_msg(f"⛔ PROIBIDO MARTINGALE: PnL negativo em {ativo}. Ordem de scale-in bloqueada.")
                             return "PROIBIDO_MARTINGALE"
                         return
-                n_open = sum(
-                    1
-                    for v in getattr(self, "operacoes_abertas", {}).values()
-                    if not v.get("_pending")
-                )
+                # Inclui reservas _pending: várias aberturas concorrentes não podem
+                # ultrapassar MAX_OPERACOES_SIMULTANEAS enquanto aguardam a corretora.
+                n_open = len(getattr(self, "operacoes_abertas", {}))
                 if n_open >= MAX_OPERACOES_SIMULTANEAS:
                     self.log_msg(
                         f"⚠️ Trade bloqueado: Exposição máxima atingida ({MAX_OPERACOES_SIMULTANEAS}/{MAX_OPERACOES_SIMULTANEAS})."

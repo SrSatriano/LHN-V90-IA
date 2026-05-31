@@ -2941,7 +2941,19 @@ class EngineMixin:
             op_tipo = op.get("tipo", "LONG")
 
             if is_real and qty_real > 0 and hasattr(self, "fechar_ordem_real"):
-                self.fechar_ordem_real(ativo, op_tipo, qty_real)
+                fechado = self.fechar_ordem_real(ativo, op_tipo, qty_real)
+                if not fechado:
+                    msg = (
+                        f"🛡️ [RISK] Encerramento manual abortado em {ativo}: "
+                        "corretora não confirmou o fechamento (posição mantida no motor)."
+                    )
+                    if hasattr(self, "log_msg"):
+                        self.log_msg(msg)
+                    else:
+                        print(msg)
+                    if hasattr(self, "erro_msg"):
+                        self.erro_msg(msg)
+                    return
 
             with self._ops_lock:
                 if self.operacoes_abertas.pop(ativo, None) is None:
@@ -3274,7 +3286,18 @@ class EngineMixin:
         op_tipo = op.get("tipo", "LONG")
 
         if is_real and qty_real > 0 and hasattr(self, "fechar_ordem_real"):
-            self.fechar_ordem_real(ativo, op_tipo, qty_real)
+            fechado = self.fechar_ordem_real(ativo, op_tipo, qty_real)
+            if not fechado:
+                if hasattr(self, "log_msg"):
+                    self.log_msg(
+                        f"🛡️ [RISK] Fecho {origem_label} abortado em {ativo}: "
+                        "corretora não confirmou o fechamento."
+                    )
+                if hasattr(self, "erro_msg"):
+                    self.erro_msg(
+                        f"Falha ao fechar {ativo} na corretora ({origem_label})."
+                    )
+                return False
 
         with self._ops_lock:
             if self.operacoes_abertas.pop(ativo, None) is None:
