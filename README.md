@@ -2,7 +2,7 @@
 
 **Estação de trading quantitativo em cripto** — backend **Python/FastAPI**, painel **Next.js**, integração **Bybit V5** (REST + WebSocket), módulos de **IA (Keras/TensorFlow)**, camadas de **risco**, telemetria e integrações auxiliares. Publiquei em **source-available** (PolyForm Noncommercial): dá para estudar e experimentar; **não** é licença para terceiros lucrar com o código sem acordo comigo.
 
-Sou o **SrSatriano** ([GitHub](https://github.com/SrSatriano)). Abaixo descrevo **como eu arquitetei o sistema**, **o que cada parte faz** e **o que você pode esperar** ao rodar — com a honestidade de quem escreveu o motor.
+Sou o **SrSatriano** ([GitHub](https://github.com/SrSatriano)). Abaixo descrevo **como eu arquitetei o sistema**, **o que cada parte faz** e **o que você pode esperar** ao rodar o motor.
 
 ---
 
