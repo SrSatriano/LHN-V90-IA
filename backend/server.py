@@ -389,9 +389,24 @@ async def handle_command(req: CommandRequest):
                 status_code=400,
                 detail="Symbol inválido ou ausente para encerramento manual.",
             )
-        if lhn_bot and hasattr(lhn_bot, "encerrar_operacao_manual"):
-            await lhn_bot.encerrar_operacao_manual(symbol)
+        if not lhn_bot:
+            raise HTTPException(
+                status_code=503,
+                detail="Motor indisponível; encerramento manual não foi aplicado.",
+            )
+        if not hasattr(lhn_bot, "encerrar_operacao_manual"):
+            raise HTTPException(
+                status_code=500,
+                detail="Encerramento manual indisponível nesta versão do motor.",
+            )
+        await lhn_bot.encerrar_operacao_manual(symbol)
         return {"status": "success", "command": req.command}
+
+    if lhn_bot is None:
+        raise HTTPException(
+            status_code=503,
+            detail="Motor ainda inicializando ou indisponível.",
+        )
 
     cmd_norm = (req.command or "").strip().upper()
     if cmd_norm in ("START_ENGINE", "START"):
