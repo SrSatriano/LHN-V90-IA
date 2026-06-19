@@ -3806,27 +3806,32 @@ class AIMixin:
                             self.log_msg(f"⛔ PROIBIDO MARTINGALE: PnL negativo em {ativo}. Ordem de scale-in bloqueada.")
                             return "PROIBIDO_MARTINGALE"
                         return
-                n_open = sum(
-                    1
-                    for v in getattr(self, "operacoes_abertas", {}).values()
-                    if not v.get("_pending")
-                )
-                if n_open >= MAX_OPERACOES_SIMULTANEAS:
+                if (
+                    len(getattr(self, "operacoes_abertas", {}))
+                    >= MAX_OPERACOES_SIMULTANEAS
+                ):
                     self.log_msg(
                         f"⚠️ Trade bloqueado: Exposição máxima atingida ({MAX_OPERACOES_SIMULTANEAS}/{MAX_OPERACOES_SIMULTANEAS})."
                     )
                     return
+                _saldo_reserva = float(getattr(self, "saldo_atual", 0.0))
+                _limites_reserva = obter_limites_risco(_saldo_reserva)
                 self.operacoes_abertas[ativo] = {
                     "_pending": True,
                     "_ts": time.time(),
+                    "margem_reservada": _saldo_reserva
+                    * _limites_reserva["pct_max_por_operacao"],
                 }
                 pending_reserved = True
 
             with self._ops_lock:
                 margem_alocada_total = sum(
-                    float(op.get("margem", 0.0) or 0.0)
+                    float(
+                        op.get("margem_reservada", 0.0)
+                        if op.get("_pending")
+                        else op.get("margem", 0.0) or 0.0
+                    )
                     for op in getattr(self, "operacoes_abertas", {}).values()
-                    if not op.get("_pending")
                 )
             saldo_livre = max(
                 0.0, float(getattr(self, "saldo_atual", 0.0)) - margem_alocada_total
@@ -3916,9 +3921,12 @@ class AIMixin:
             )
             with self._ops_lock:
                 margem_em_uso_chk = sum(
-                    float(op.get("margem", 0.0) or 0.0)
+                    float(
+                        op.get("margem_reservada", 0.0)
+                        if op.get("_pending")
+                        else op.get("margem", 0.0) or 0.0
+                    )
                     for op in getattr(self, "operacoes_abertas", {}).values()
-                    if not op.get("_pending")
                 )
             teto_exposicao = saldo_ref * limites["pct_exposicao_total"]
             if margem_em_uso_chk + margem_final > teto_exposicao + 1e-9:
