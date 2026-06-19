@@ -4632,12 +4632,14 @@ class EngineMixin:
             await loop.run_in_executor(None, _place)
         except FailedRequestError as e:
             if self._abortar_se_erro_autenticacao_api(e):
-                return
+                raise
             self.erro_msg(f"ERRO Bybit: {format_bybit_exception(e)}")
+            raise
         except Exception as e:
             if self._abortar_se_erro_autenticacao_api(e):
-                return
+                raise
             self.erro_msg(f"FALHA HFT REST: {e}")
+            raise
 
     def executar_ordem_real(self, ativo, lado, margem, alavancagem, preco_atual):
         """
