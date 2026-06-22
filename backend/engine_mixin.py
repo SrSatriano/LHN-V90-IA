@@ -4628,16 +4628,9 @@ class EngineMixin:
             client.place_order(**po)
             self.log_msg(f"✅ ORDEM HFT (REST Bybit) {sym} {side}")
 
-        try:
-            await loop.run_in_executor(None, _place)
-        except FailedRequestError as e:
-            if self._abortar_se_erro_autenticacao_api(e):
-                return
-            self.erro_msg(f"ERRO Bybit: {format_bybit_exception(e)}")
-        except Exception as e:
-            if self._abortar_se_erro_autenticacao_api(e):
-                return
-            self.erro_msg(f"FALHA HFT REST: {e}")
+        # Propagate exchange errors to executar_ordem_real (fut.result()). Swallowing here
+        # caused ghost positions even after awaiting the threadsafe Future.
+        await loop.run_in_executor(None, _place)
 
     def executar_ordem_real(self, ativo, lado, margem, alavancagem, preco_atual):
         """
